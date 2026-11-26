@@ -9,3 +9,7 @@ wheels/
 # Virtual environments
 .venv
 shots
+logs/
+airflow.db/
+airflow.cfg/
+webserver_config.py
