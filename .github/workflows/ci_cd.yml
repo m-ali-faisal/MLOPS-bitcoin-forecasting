@@ -18,6 +18,21 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Free GitHub Runner Disk Space
+        run: |
+          echo "Disk space before cleanup:"
+          df -h
+
+          sudo docker system prune -af || true
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /usr/local/lib/android || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /usr/local/share/powershell || true
+          sudo apt-get clean || true
+
+          echo "Disk space after cleanup:"
+          df -h
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -64,6 +79,21 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Free GitHub Runner Disk Space
+        run: |
+          echo "Disk space before cleanup:"
+          df -h
+
+          sudo docker system prune -af || true
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /usr/local/lib/android || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /usr/local/share/powershell || true
+          sudo apt-get clean || true
+
+          echo "Disk space after cleanup:"
+          df -h
 
       - name: Check Available Disk Space
         run: |
