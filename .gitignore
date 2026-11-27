@@ -13,3 +13,5 @@ logs/
 airflow.db/
 airflow.cfg/
 webserver_config.py
+models/
+data/

@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   
   flask-api:
@@ -12,6 +10,9 @@ services:
       - MODEL_STAGE=prod
     depends_on:
       - postgres
+    volumes:
+      - ./data:/app/data      
+      - ./models:/app/models   
     networks:
       - mlops-network
 
@@ -30,8 +31,12 @@ services:
     networks:
       - mlops-network
 
+
+  # 3. Airflow Initialization
   airflow-init:
-    image: apache/airflow:2.7.0
+    build:
+      context: .
+      dockerfile: airflow.Dockerfile  
     container_name: btc-airflow-init
     depends_on:
       - postgres
@@ -43,9 +48,11 @@ services:
     networks:
       - mlops-network
 
-  
+
   airflow-scheduler:
-    image: apache/airflow:2.7.0
+    build:
+      context: .
+      dockerfile: airflow.Dockerfile  
     container_name: btc-airflow-scheduler
     depends_on:
       - airflow-init
@@ -57,13 +64,17 @@ services:
       - ./dags:/opt/airflow/dags
       - ./src:/opt/airflow/src
       - ./logs:/opt/airflow/logs
+      - ./data:/opt/airflow/data
+      - ./models:/opt/airflow/models
     command: scheduler
     networks:
       - mlops-network
 
-  
+  # 5. Airflow Webserver
   airflow-webserver:
-    image: apache/airflow:2.7.0
+    build:
+      context: .
+      dockerfile: airflow.Dockerfile  
     container_name: btc-airflow-webserver
     depends_on:
       - airflow-init
