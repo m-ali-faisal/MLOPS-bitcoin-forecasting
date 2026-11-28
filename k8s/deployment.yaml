@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: btc-forecast-deployment
+  labels:
+    app: btc-forecast
+spec:
+  replicas: 3 # D3: Minimum 3 initial replicas for high availability
+  selector:
+    matchLabels:
+      app: btc-forecast
+  template:
+    metadata:
+      labels:
+        app: btc-forecast
+    spec:
+      containers:
+      - name: btc-forecast-api
+        
+        image: cold50/btc-mlops-api:latest 
+        imagePullPolicy: Always # Ensures it always pulls the 'latest' tag
+        
+        ports:
+        - containerPort: 5000
+        
+        # D3: Resource Requests & Limits
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+            
+        # D3: Liveness Probe (Restarts frozen containers)
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 15
+          periodSeconds: 10
+          
+        # D3: Readiness Probe (Waits until ready to receive traffic)
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+
+        # Environment Variables from ConfigMap and Secret
+        envFrom:
+        - configMapRef:
+            name: btc-api-config
+        - secretRef:
+            name: btc-api-secret
+            
+        # D2: Mount the PVC to /app/models
+        volumeMounts:
+        - name: models-storage
+          mountPath: /app/models
+          
+      volumes:
+      - name: models-storage
+        persistentVolumeClaim:
+          claimName: btc-models-pvc
