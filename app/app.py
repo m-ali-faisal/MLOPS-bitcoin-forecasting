@@ -1,9 +1,10 @@
 import os
 import time
+import json
+import pickle
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from flask import Flask, request, jsonify
-import numpy as np
 import pandas as pd
 
 # Configure Logging
@@ -14,49 +15,60 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
-# Global variables to hold model state and metrics
-MODEL_VERSION = "v1.0.0"
-MODEL_LOADED_AT = datetime.now().isoformat()
+# Global variables to hold model state
+MODEL_VERSION = "v0.0.0-uninitialized"
+MODEL_LOADED_AT = None
 MODEL_METRICS = {"mae": 0.0, "rmse": 0.0, "mape": 0.0}
+SARIMAX_RESULTS = None
 
 
-class MockBitcoinPredictor:
-    """
-    Mock predictor class. In Part C, this will be replaced by
-    the actual NeuralProphet / SARIMAX model loading logic.
-    """
+def load_model():
+    """Loads the SARIMAX model and metrics from the shared volume."""
+    global SARIMAX_RESULTS, MODEL_METRICS, MODEL_VERSION, MODEL_LOADED_AT
 
-    def __init__(self):
-        self.is_loaded = True
-        logger.info("Mock Bitcoin Predictor initialized.")
+    model_path = "/app/models/sarimax_model.pkl"
+    metrics_path = "/app/models/metrics.json"
 
-    def predict(self, days=7):
-        """Generates dummy predictions for the next N days."""
-        last_price = 45000.0  # Dummy base price
-        predictions = []
-        current_date = datetime.now()
+    # Fallback for local testing if files don't exist yet
+    if not os.path.exists(model_path):
+        model_path = "models/sarimax_model.pkl"
+        metrics_path = "models/metrics.json"
 
-        for i in range(1, days + 1):
-            # Add some random walk noise to simulate crypto volatility
-            noise = np.random.normal(0, 500)
-            last_price = max(10000, last_price + noise)  # Floor at 10k
-            pred_date = current_date + timedelta(days=i)
-            predictions.append(
-                {
-                    "date": pred_date.strftime("%Y-%m-%d"),
-                    "predicted_close": round(last_price, 2),
-                }
-            )
-        return predictions
+    try:
+        # 1. Load the trained SARIMAX model
+        with open(model_path, "rb") as f:
+            SARIMAX_RESULTS = pickle.load(f)
+
+        # 2. Load the evaluation metrics
+        if os.path.exists(metrics_path):
+            with open(metrics_path, "r") as f:
+                MODEL_METRICS = json.load(f)
+
+        MODEL_VERSION = f"v{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        MODEL_LOADED_AT = datetime.now().isoformat()
+        logger.info(f"✅ Successfully loaded SARIMAX model. Version: {MODEL_VERSION}")
+
+    except FileNotFoundError:
+        logger.warning(
+            "⚠️ Model files not found. API will return mock data until Airflow trains the first model."
+        )
+        SARIMAX_RESULTS = None
+    except Exception as e:
+        logger.error(f"❌ Failed to load model: {str(e)}")
+        SARIMAX_RESULTS = None
 
 
-# Initialize the mock model
-predictor = MockBitcoinPredictor()
+# Initialize model on startup
+load_model()
+
+# ==========================================
+# API ENDPOINTS
+# ==========================================
 
 
 @app.route("/health", methods=["GET"])
 def health_check():
-
+    """A1: GET /health - Returns status, uptime, and model version."""
     return (
         jsonify(
             {
@@ -72,9 +84,8 @@ def health_check():
 
 @app.route("/predict", methods=["POST"])
 def predict():
-
+    """A1 & A2: POST /predict - Generates real SARIMAX forecasts."""
     try:
-        # A2: Input Validation
         data = request.get_json(silent=True)
         if data is None:
             return jsonify({"error": "Request payload must be valid JSON"}), 400
@@ -91,8 +102,34 @@ def predict():
                 400,
             )
 
-        # Generate predictions
-        predictions = predictor.predict(days=forecast_days)
+        # Check if real model is loaded
+        if SARIMAX_RESULTS is None:
+            return (
+                jsonify(
+                    {
+                        "status": "warning",
+                        "message": "Model not yet trained. Returning mock data.",
+                        "forecast_days": forecast_days,
+                        "predictions": [{"date": "Mock", "predicted_close": 45000.0}]
+                        * forecast_days,
+                    }
+                ),
+                200,
+            )
+
+        # Generate REAL SARIMAX forecast
+        forecast = SARIMAX_RESULTS.get_forecast(steps=forecast_days)
+        predicted_mean = forecast.predicted_mean
+        predicted_index = predicted_mean.index
+
+        # Format as JSON-friendly list of dicts
+        predictions = [
+            {
+                "date": str(idx.date()),  # Convert Timestamp to string
+                "predicted_close": round(float(val), 2),
+            }
+            for idx, val in zip(predicted_index, predicted_mean)
+        ]
 
         return (
             jsonify(
@@ -107,7 +144,6 @@ def predict():
         )
 
     except Exception as e:
-        # A2: Graceful Error Handling
         logger.error(f"Prediction failed: {str(e)}")
         return (
             jsonify(
@@ -119,7 +155,7 @@ def predict():
 
 @app.route("/metrics", methods=["GET"])
 def get_metrics():
-
+    """A1: GET /metrics - Exposes real model performance metrics."""
     return (
         jsonify(
             {
@@ -135,11 +171,8 @@ def get_metrics():
 @app.route("/reload-model", methods=["POST"])
 def reload_model():
 
-    global MODEL_VERSION, MODEL_LOADED_AT
-    # In Part C, we will add logic here to load the new .np or .pkl file
-    MODEL_VERSION = f"v{datetime.now().strftime('%Y%m%d%H%M%S')}"
-    MODEL_LOADED_AT = datetime.now().isoformat()
-    logger.info(f"Model reloaded. New version: {MODEL_VERSION}")
+    logger.info("Received reload trigger from Airflow. Reloading model...")
+    load_model()
 
     return (
         jsonify({"status": "success", "message": f"Model reloaded to {MODEL_VERSION}"}),
@@ -148,5 +181,4 @@ def reload_model():
 
 
 if __name__ == "__main__":
-
     app.run(host="0.0.0.0", port=5000, debug=True)
